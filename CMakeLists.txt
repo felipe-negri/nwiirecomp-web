@@ -71,4 +71,8 @@ add_subdirectory(nWiiRuntime)
 
 # If nWiiStudio relies on external libs like raylib that aren't set up yet, 
 # it might fail. Let's include it cautiously or just add it.
-add_subdirectory(nWiiStudio)
+# The browser port only needs the recompiler; the Studio pulls raylib/ImGui
+option(NWII_BUILD_STUDIO "Build nWiiStudio" ON)
+if(NWII_BUILD_STUDIO)
+    add_subdirectory(nWiiStudio)
+endif()

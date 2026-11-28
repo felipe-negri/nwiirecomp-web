@@ -7,13 +7,19 @@
 #include "runtime/cpu_context.h"
 #include "runtime/virtual_disc.h"
 #include <atomic>
+#include <functional>
 #include <chrono>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <SDL.h>
+#ifdef __EMSCRIPTEN__
+#include <GLES3/gl3.h>
+#include <emscripten.h>
+#else
 #include <glad/glad.h>
+#endif
 #include <thread>
 #include <vector>
 
@@ -68,6 +74,10 @@ int main(int argc, char **argv) {
   if (!nwii::runtime::init(config_path))
     return 1;
   nwii::runtime::Config::get().game_dir = argv[1];
+#ifdef __EMSCRIPTEN__
+  extern void nwii_web_mount_disc(const char *);
+  nwii_web_mount_disc(argv[1]);
+#endif
 
   {
     using namespace nwii::runtime::input;
@@ -118,9 +128,16 @@ int main(int argc, char **argv) {
       return 1;
     }
 
+#ifdef __EMSCRIPTEN__
+    // WebGL2 = OpenGL ES 3.0
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_CORE);
+#endif
 
     
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
@@ -172,10 +189,12 @@ int main(int argc, char **argv) {
         std::cerr << "SDL_GL_CreateContext failed: " << SDL_GetError() << "\n";
         return 1;
       }
+#ifndef __EMSCRIPTEN__
       if (!gladLoadGLLoader((GLADloadproc)SDL_GL_GetProcAddress)) {
         std::cerr << "glad: failed to load GL functions\n";
         return 1;
       }
+#endif
       std::cout << "[GL] " << (const char *)glGetString(GL_RENDERER) << " | "
                 << (const char *)glGetString(GL_VERSION) << std::endl;
       SDL_GL_SetSwapInterval(1);
@@ -544,7 +563,16 @@ int main(int argc, char **argv) {
     unsigned xfb_w = 0, xfb_h = 0;
     bool quit = false;
 
+#ifdef __EMSCRIPTEN__
+    // Browser: the render loop runs once per animation frame. Locals the loop
+    // uses are captured by value; the CPU thread and its context live on.
+    auto *ctx_raw = ctx.release();
+    cpu_thread.detach();
+    static std::function<void()> s_frame;
+    s_frame = [=, ctx = ctx_raw]() mutable {
+#else
     while (!quit && ctx->is_running) {
+#endif
       if (!headless) {
         SDL_Event e;
         while (SDL_PollEvent(&e)) {
@@ -715,7 +743,13 @@ int main(int argc, char **argv) {
       
       ctx->vblank_pending = true;
       if (headless) std::this_thread::sleep_for(std::chrono::milliseconds(16));
+#ifdef __EMSCRIPTEN__
+      (void)quit;
+    };
+    emscripten_set_main_loop([] { s_frame(); }, 0, 1);
+#else
     }
+#endif
 
     if (!headless) {
       if (audio_dev > 0) SDL_CloseAudioDevice(audio_dev);

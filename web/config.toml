@@ -1,0 +1,7 @@
+# Browser defaults: keyboard + gamepad, OpenGL (WebGL2) backend
+[graphics]
+window_width = 640
+window_height = 480
+
+[input]
+mode = 6

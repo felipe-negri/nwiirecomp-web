@@ -61,6 +61,19 @@ bool VirtualDisc::init(const std::string& game_dir) {
         return false;
     }
 
+    // Whole GameCube image next to sys/ (disc.iso): disc offsets map 1:1 onto
+    // the file, so one region replaces the extracted files/ tree. The browser
+    // build serves it over HTTP ranges instead of extracting ~1.4 GB.
+    if (fs::exists(root / "disc.iso") &&
+        be32(&m_boot_data[0x18]) != 0x5D1C9EA3) {
+        add_region(0, (uint64_t)fs::file_size(root / "disc.iso"),
+                   (root / "disc.iso").string());
+        m_valid = true;
+        std::cout << "[VDisc] GC disc image: " << (root / "disc.iso").string()
+                  << ", FST " << m_fst_data.size() << " bytes" << std::endl;
+        return true;
+    }
+
     m_is_wii = be32(&m_boot_data[0x18]) == 0x5D1C9EA3;
     int shift = m_is_wii ? 2 : 0;
 

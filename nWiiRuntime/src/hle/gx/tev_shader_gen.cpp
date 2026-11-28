@@ -4,6 +4,15 @@
 #include <cstdio>
 #include <string>
 
+#ifdef __EMSCRIPTEN__
+// WebGL2: GLSL ES 3.00 with explicit precision
+#define NWII_GLSL_VS "#version 300 es\nprecision highp float;\nprecision highp int;\n"
+#define NWII_GLSL_FS "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"
+#else
+#define NWII_GLSL_VS "#version 330 core\n"
+#define NWII_GLSL_FS "#version 330 core\n"
+#endif
+
 namespace nwii::runtime::gx {
 
 GeneratedShader GenerateTEVShader(const GXState& state, uint8_t prim_type) {
@@ -15,7 +24,7 @@ GeneratedShader GenerateTEVShader(const GXState& state, uint8_t prim_type) {
 
     
     std::stringstream vs;
-    vs << "#version 330 core\n";
+    vs << NWII_GLSL_VS;
 
     
     
@@ -114,7 +123,7 @@ vec4 dolphin_chan(int chan, vec3 pos, vec3 nrm, vec4 vcol) {
     shader.vertex_source = vs.str();
 
     std::stringstream fs;
-    fs << "#version 330 core\n";
+    fs << NWII_GLSL_FS;
     fs << "in vec4 vColor0;\n";
     fs << "in vec4 vColor1;\n";
     fs << "in vec2 vTex0;\n";

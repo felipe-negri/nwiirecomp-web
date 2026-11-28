@@ -6,6 +6,7 @@ include(FetchContent)
 # generator and produce the same GL 3.3 core loader (glad1 keeps the
 # glad/glad.h + gladLoadGLLoader API this code uses). Either way the result is
 # a `glad` target nwiiruntime links against.
+if(NOT EMSCRIPTEN)
 set(NWII_VENDORED_GLAD "${CMAKE_CURRENT_SOURCE_DIR}/src/platform/glad")
 if(EXISTS "${NWII_VENDORED_GLAD}/src/glad.c")
     add_library(glad STATIC "${NWII_VENDORED_GLAD}/src/glad.c")
@@ -20,6 +21,7 @@ else()
         GIT_TAG        v0.1.36
     )
     FetchContent_MakeAvailable(glad)
+endif()
 endif()
 
 add_library(nwiiruntime STATIC
@@ -68,7 +70,14 @@ add_library(nwiiruntime STATIC
     src/hle/interpreter.cpp
 )
 
-target_link_libraries(nwiiruntime PUBLIC SDL2-static tomlplusplus::tomlplusplus glad)
+if(EMSCRIPTEN)
+    # SDL2 and WebGL2 come from Emscripten ports (-sUSE_SDL=2, GLES3 headers)
+    target_sources(nwiiruntime PRIVATE src/platform/web/web_disc.cpp)
+    target_compile_options(nwiiruntime PUBLIC -sUSE_SDL=2 -pthread -fwasm-exceptions -sSUPPORT_LONGJMP=wasm)
+    target_link_libraries(nwiiruntime PUBLIC tomlplusplus::tomlplusplus)
+else()
+    target_link_libraries(nwiiruntime PUBLIC SDL2-static tomlplusplus::tomlplusplus glad)
+endif()
 
 if(APPLE)
     find_library(COCOA_LIBRARY Cocoa)
