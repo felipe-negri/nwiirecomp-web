@@ -1,6 +1,7 @@
 #include "mouse_keyboard_source.h"
 #include "runtime/config.h"
 #include <SDL.h>
+#include <cstdlib>
 
 namespace nwii::runtime::input {
 
@@ -38,6 +39,11 @@ void MouseKeyboardSource::update(GameCubePadState pads[4], WiimoteState motes[4]
     if (keys[SDL_SCANCODE_S]) pads[0].stick_y = -128;
     if (keys[SDL_SCANCODE_D]) pads[0].stick_x = 127;
     if (keys[SDL_SCANCODE_A]) pads[0].stick_x = -128;
+
+    // Unattended boot tests: NWII_AUTOPRESS=N holds Start+A for 10 of every N input updates
+    static const int autopress = [] { const char *e = std::getenv("NWII_AUTOPRESS"); return e ? std::atoi(e) : 0; }();
+    static int tick = 0;
+    if (autopress > 0 && (++tick % autopress) < 10) pads[0].buttons |= 0x1100;
 }
 
 } 

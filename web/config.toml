@@ -1,4 +1,8 @@
 # Browser defaults: keyboard + gamepad, OpenGL (WebGL2) backend
+# this port handles GameCube discs (Wii is encrypted and not supported yet)
+[system]
+platform = "gamecube"
+
 [graphics]
 window_width = 640
 window_height = 480

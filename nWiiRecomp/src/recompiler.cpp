@@ -43,10 +43,11 @@ static const std::unordered_set<std::string> &hle_handlers() {
       "GXSetScissor",
       "GXSetZCompLoc",
       "GXSetZMode",
-      "OSAllocFromHeap",
-      "OSCreateHeap",
-      "OSFreeToHeap",
-      "OSInitAlloc",
+      // OSInitAlloc/OSCreateHeap/OSAllocFromHeap/OSFreeToHeap stay out: the
+      // HLE heap does not keep the SDK's HeapArray, so the game's own
+      // OSCheckHeap/OSAllocFixed see a broken heap (Mario Party 6: OSCheckHeap
+      // fails, HuMem gets no arena, "memory chain broken"). Force per game via
+      // [hle_hooks] if a title needs them.
       "OSReport",
       "PADInit",
       "PADRead",
