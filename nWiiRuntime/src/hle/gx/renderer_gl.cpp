@@ -1,4 +1,6 @@
 #include <cmath>
+#include <cstdint>
+extern uint64_t g_stat_frames; // hle/gx.cpp
 #include <algorithm>
 #include "runtime/cpu_context.h"
 #include "runtime/gx/fifo_parser.h"
@@ -352,9 +354,9 @@ static void EmitVertex(const VertexData &vtx) {
       const int base = ti * 4;
       if (base + (stq ? 12 : 8) <= 256) {
         const float *m = &g_state.posMatrices[base];
-        bool loaded = false;
-        for (int k = 0; k < (stq ? 12 : 8) && !loaded; ++k) loaded = m[k] != 0.f;
-        // an index the game never loaded (GX_IDENTITY before GXInit wrote it) stays pass-through
+        // A slot the game never loaded (GX_IDENTITY when GXInit did not write it)
+        // holds zeros or denormal junk; only a real 2x2 scale/rotate part counts.
+        const bool loaded = std::fabs(m[0]) + std::fabs(m[1]) + std::fabs(m[4]) + std::fabs(m[5]) > 1e-6f;
         if (loaded) {
           s0 = m[0] * in[0] + m[1] * in[1] + m[2] * in[2] + m[3] * in[3];
           t0 = m[4] * in[0] + m[5] * in[1] + m[6] * in[2] + m[7] * in[3];
@@ -364,6 +366,15 @@ static void EmitVertex(const VertexData &vtx) {
       if (stq && std::fabs(q) > 1e-6f) { s0 /= q; t0 /= q; }
       bv.uv[i][0] = s0;
       bv.uv[i][1] = t0;
+      {
+        static const long dump_at2 = [] { const char *e = std::getenv("NWII_FRAMEDUMP"); return e ? std::atol(e) : -1L; }();
+        static int shown2 = 0;
+        if (dump_at2 >= 0 && (long)::g_stat_frames == dump_at2 && shown2 < 60) {
+          ++shown2;
+          printf("   [G%d] info=%x row=%u type=%u has=%d in=(%.3f,%.3f,%.3f) ti=%d s=%.3f t=%.3f\n", i, info, row, type,
+                 row >= 5 && row <= 12 ? (int)vtx.has_tex[row - 5] : -1, in[0], in[1], in[2], ti, s0, t0);
+        }
+      }
     }
   }
 
@@ -400,6 +411,15 @@ static void EmitVertex(const VertexData &vtx) {
              g_state.texStages[0].width, g_state.texStages[0].height,
              g_state.texStages[0].format);
   }
+  {
+    static const long dump_at = [] { const char *e = std::getenv("NWII_FRAMEDUMP"); return e ? std::atol(e) : -1L; }();
+    static int shown = 0;
+    if (dump_at >= 0 && (long)::g_stat_frames == dump_at && shown < 400) {
+      ++shown;
+      printf("   [V] xyz=(%.1f,%.1f,%.1f) uv0=(%.3f,%.3f) uv1=(%.3f,%.3f) rgba=(%.2f,%.2f,%.2f,%.2f)\n", bv.x, bv.y, bv.z,
+             bv.uv[0][0], bv.uv[0][1], bv.uv[1][0], bv.uv[1][1], bv.r, bv.g, bv.b, bv.a);
+    }
+  }
   s_batch.push_back(bv);
 }
 
@@ -421,6 +441,41 @@ static void DrawPrimitive(const GXCommand &cmd) {
   if (n == 0)
     return;
 
+  // NWII_FRAMEDUMP=N: describe every draw of frame N and N+1 (TEV, texgen,
+  // textures, first vertex) to compare a scene against what it should be
+  {
+    static const long dump_at = [] { const char *e = std::getenv("NWII_FRAMEDUMP"); return e ? std::atol(e) : -1L; }();
+    if (dump_at >= 0 && (long)::g_stat_frames >= dump_at && (long)::g_stat_frames <= dump_at + 1) {
+      const VertexData &f = v[0];
+      printf("[FD f=%llu] prim=%02X n=%zu tev=%d gens=%d chans=%d xf3F=%x pos=(%.2f,%.2f,%.2f)",
+             (unsigned long long)::g_stat_frames, cmd.prim_type, n, g_state.numTevStages,
+             g_state.numTexGens, g_state.numChans, g_state.xf[0x03F], f.pos[0], f.pos[1], f.pos[2]);
+      for (int t = 0; t < 8; ++t)
+        if (f.has_tex[t]) printf(" t%d=(%.3f,%.3f)m%d", t, f.tex[t][0], f.tex[t][1], f.texMtxIdx[t]);
+      for (int g = 0; g < g_state.numTexGens && g < 8; ++g) printf(" gen%d=%x", g, g_state.xf[0x040 + g]);
+      printf("\n   uv:");
+      for (size_t k = 0; k < n && k < 8; ++k) printf(" (%.3f,%.3f)", v[k].tex[0][0], v[k].tex[0][1]);
+      {
+        const int ti = v[0].texMtxIdx[0];
+        if (ti * 4 + 8 <= 256) {
+          const float *m = &g_state.posMatrices[ti * 4];
+          printf(" mtx%d=[%.3f %.3f %.3f %.3f | %.3f %.3f %.3f %.3f]", ti, m[0], m[1], m[2], m[3], m[4], m[5], m[6], m[7]);
+        }
+      }
+      printf("\n");
+      for (int st = 0; st < g_state.numTevStages && st < 16; ++st) {
+        const auto &ts = g_state.tevStages[st];
+        printf("   st%d map=%d tc=%d ch=%d C(%x %x %x %x)->%d A(%x %x %x %x)->%d", st, ts.texMap, ts.texCoord,
+               ts.colorChan, ts.colorInA, ts.colorInB, ts.colorInC, ts.colorInD, ts.colorRegId, ts.alphaInA,
+               ts.alphaInB, ts.alphaInC, ts.alphaInD, ts.alphaRegId);
+        if (ts.texMap < 8) {
+          const auto &tx = g_state.texStages[ts.texMap];
+          printf(" tex %ux%u f%d @%08x", tx.width, tx.height, tx.format, tx.base_addr);
+        }
+        printf("\n");
+      }
+    }
+  }
   static const bool s_drawlog = std::getenv("NWII_DRAWLOG") != nullptr;
   if (s_drawlog) {
     static int dn = 0;

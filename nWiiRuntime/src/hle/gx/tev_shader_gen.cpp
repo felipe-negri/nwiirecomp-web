@@ -305,7 +305,16 @@ vec4 dolphin_chan(int chan, vec3 pos, vec3 nrm, vec4 vcol) {
         fs << "    tevReg[" << (int)stage.alphaRegId << "].a = aOut;\n";
     }
     
-    fs << "    FragColor = tevReg[0];\n";
+    {
+        // GX outputs the last stage's destination register, not PREV
+        // (Dolphin: last stage dest is copied into prev before the output).
+        const auto& last = state.tevStages[numTevs - 1];
+        fs << "    FragColor = vec4(tevReg[" << (int)last.colorRegId << "].rgb, tevReg["
+           << (int)last.alphaRegId << "].a);\n";
+    }
+    // NWII_UVDEBUG: show texcoord 0 as colour (checks texgen/interpolation)
+    if (std::getenv("NWII_UVDEBUG"))
+        fs << "    FragColor = vec4(fract(vTex0), 0.0, 1.0);\n";
 
     
     if (std::getenv("NWII_FLATCOLOR"))

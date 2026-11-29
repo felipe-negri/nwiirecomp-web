@@ -1,3 +1,5 @@
+#include <cstdio>
+#include <cstdlib>
 #include "runtime/texture_cache_gl.h"
 #include <iostream>
 #include <cstring>
@@ -26,6 +28,8 @@ void TextureCache::clear() {
 }
 
 void TextureCache::register_efb_texture(uint32_t addr, GLuint tex) {
+    static int logged = 0;
+    if (std::getenv("NWII_EFBLOG") && logged++ < 200) std::printf("[EFBCOPY] dest=%08x tex=%u\n", addr, tex);
     efb_textures[addr & 0x01FFFFFF] = tex;
 }
 
@@ -119,6 +123,18 @@ GLuint TextureCache::get_texture(CPUContext& ctx, const gx::TexStage& stage) {
         clear();
 
     Image img = decode_texture(ctx, stage);
+    // NWII_TEXDUMP=dir: write each newly decoded texture as PPM (debugging)
+    if (const char *dir = std::getenv("NWII_TEXDUMP")) {
+        char name[512];
+        std::snprintf(name, sizeof(name), "%s/%08x_%ux%u_f%u.ppm", dir, stage.base_addr,
+                      stage.width, stage.height, stage.format);
+        if (FILE *f = std::fopen(name, "wb")) {
+            std::fprintf(f, "P6 %u %u 255\n", stage.width, stage.height);
+            const unsigned char *px = (const unsigned char *)img.data;
+            for (uint32_t i = 0; i < stage.width * stage.height; ++i) std::fwrite(px + i * 4, 1, 3, f);
+            std::fclose(f);
+        }
+    }
     GLuint tex;
     glGenTextures(1, &tex);
     glBindTexture(GL_TEXTURE_2D, tex);

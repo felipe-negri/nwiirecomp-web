@@ -750,8 +750,7 @@ void FifoParser::DecodeDraw(GXCommand& c) {
         const size_t nrm_idx_bytes =
             (r.vat.nrmMask == VtxAttrMask::Index16) ? 2 : 1;
 
-        // normals also feed texgens (environment maps), so decode them whenever present
-        if (r.vat.nrmMask != VtxAttrMask::None) {
+        if (r.vat.nrmMask != VtxAttrMask::None && r.need_normal) {
             vtx.has_norm = true;
             float nbt[9];
             if (!ReadVectorAttr(buf, off, buf_size, r.vat.nrmMask, r.vat.nrmType,
@@ -1111,6 +1110,9 @@ static void ParseStream(const std::vector<uint8_t>& fifo, size_t& offset, std::v
             // bit1); decoding them otherwise is pure cost.
             c.raw->need_normal = ((g_state.xf[0x00E] >> 1) & 1) ||
                                  ((g_state.xf[0x00F] >> 1) & 1);
+            // a texgen reading the normal row (environment/sphere maps) needs it too
+            for (int g = 0; g < g_state.numTexGens && g < 8 && !c.raw->need_normal; ++g)
+                c.raw->need_normal = ((g_state.xf[0x040 + g] >> 7) & 31) == 1;
             std::memcpy(c.raw->arrayBase, g_state.arrayBase, sizeof(c.raw->arrayBase));
             std::memcpy(c.raw->arrayStride, g_state.arrayStride, sizeof(c.raw->arrayStride));
             c.raw->count = vtx_count;
