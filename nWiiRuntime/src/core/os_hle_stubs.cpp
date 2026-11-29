@@ -225,3 +225,12 @@ extern "C" void VIWaitForRetrace(CPUContext &ctx) {
 
   nwii::runtime::hw::vi_trigger_interrupt();
 }
+
+// Cache maintenance: the recompiled code reads and writes memory directly, so
+// flushing or invalidating data/instruction cache ranges has nothing to do.
+extern "C" void DCFlushRange(CPUContext &) {}
+extern "C" void DCFlushRangeNoSync(CPUContext &) {}
+extern "C" void DCStoreRange(CPUContext &) {}
+extern "C" void DCStoreRangeNoSync(CPUContext &) {}
+extern "C" void DCInvalidateRange(CPUContext &) {}
+extern "C" void ICInvalidateRange(CPUContext &) {}

@@ -18,6 +18,9 @@
 
 using namespace nwii::runtime;
 
+// emitted by nwiirecomp into main_output.cpp (0 when the SDK signatures did not find it)
+extern "C" const uint32_t nwii_os_reschedule_addr;
+
 namespace nwii::runtime {
     std::string read_guest_string(CPUContext &ctx, uint32_t addr, int max_len = 256);
     bool valid_callback(uint32_t cb);
@@ -843,9 +846,11 @@ bool process_pending_callbacks(CPUContext &ctx) {
 
     
     
+    // NWII_RESCHED=<hex> overrides (0 disables); default is the game's own
+    // __OSReschedule as named by the recompiler's SDK signature pass.
     static uint32_t g_resched_addr = []() -> uint32_t {
       const char *e = std::getenv("NWII_RESCHED");
-      return e ? (uint32_t)std::strtoul(e, nullptr, 16) : 0;
+      return e ? (uint32_t)std::strtoul(e, nullptr, 16) : nwii_os_reschedule_addr;
     }();
     if (ctx.ext_resched_pending && g_resched_addr) {
       ctx.ext_resched_pending = false;

@@ -32,6 +32,14 @@ static const std::unordered_set<std::string> &hle_handlers() {
   // implemented but broke rendering in Mario Party 7, so they stay opt-in via
   // the TOML until that is understood.
   static const std::unordered_set<std::string> s = {
+      // cache maintenance is meaningless for recompiled code; run natively it
+      // walks the range 32 bytes at a time (a garbage length took ~45 min)
+      "DCFlushRange",
+      "DCFlushRangeNoSync",
+      "DCStoreRange",
+      "DCStoreRangeNoSync",
+      "DCInvalidateRange",
+      "ICInvalidateRange",
       "GXLoadNrmMtxImm",
       "GXLoadPosMtxImm",
       "GXSetAlphaCompare",
@@ -110,6 +118,12 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     hout << "#include \"runtime/cpu_context.h\"\n\n";
     hout << "extern \"C\" {\n";
     hout << "void OSReport(nwii::runtime::CPUContext& ctx);\n";
+    hout << "void DCFlushRange(nwii::runtime::CPUContext& ctx);\n";
+    hout << "void DCFlushRangeNoSync(nwii::runtime::CPUContext& ctx);\n";
+    hout << "void DCStoreRange(nwii::runtime::CPUContext& ctx);\n";
+    hout << "void DCStoreRangeNoSync(nwii::runtime::CPUContext& ctx);\n";
+    hout << "void DCInvalidateRange(nwii::runtime::CPUContext& ctx);\n";
+    hout << "void ICInvalidateRange(nwii::runtime::CPUContext& ctx);\n";
     hout << "void IOS_Open(nwii::runtime::CPUContext& ctx);\n";
     hout << "void IOS_OpenAsync(nwii::runtime::CPUContext& ctx);\n";
     hout << "void IOS_Close(nwii::runtime::CPUContext& ctx);\n";
@@ -320,6 +334,20 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "    {0, 0, nullptr}\n";
     out << "};\n\n";
 
+    {
+      // __OSReschedule found by the SDK signatures: the runtime calls it after
+      // an interrupt handler so a thread the handler woke up gets to run
+      // (generic replacement for the per-game NWII_RESCHED address).
+      uint32_t resched = 0;
+      size_t k = 0;
+      for (const auto &[start_addr, func] : analyzer_.get_functions()) {
+        const std::string &b = all_base_names[k++];
+        if (b == "__OSReschedule" || b.rfind("__OSReschedule_", 0) == 0) resched = start_addr;
+      }
+      out << "extern \"C\" const uint32_t nwii_os_reschedule_addr = 0x" << std::hex << std::uppercase
+          << resched << std::dec << ";\n\n";
+    }
+
     out << "// --- Entry Point Wrapper ---\n";
     out << "extern \"C\" void run_game(nwii::runtime::CPUContext& ctx) {\n";
     out << "    static uint32_t pc_history[10] = {0};\n";
@@ -483,6 +511,12 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     out << "// --- Forward Declarations ---\n";
     out << "extern \"C\" {\n";
     out << "void OSReport(nwii::runtime::CPUContext& ctx);\n";
+    out << "void DCFlushRange(nwii::runtime::CPUContext& ctx);\n";
+    out << "void DCFlushRangeNoSync(nwii::runtime::CPUContext& ctx);\n";
+    out << "void DCStoreRange(nwii::runtime::CPUContext& ctx);\n";
+    out << "void DCStoreRangeNoSync(nwii::runtime::CPUContext& ctx);\n";
+    out << "void DCInvalidateRange(nwii::runtime::CPUContext& ctx);\n";
+    out << "void ICInvalidateRange(nwii::runtime::CPUContext& ctx);\n";
     out << "void IOS_Open(nwii::runtime::CPUContext& ctx);\n";
     out << "void IOS_OpenAsync(nwii::runtime::CPUContext& ctx);\n";
     out << "void IOS_Close(nwii::runtime::CPUContext& ctx);\n";
@@ -630,6 +664,16 @@ std::vector<std::string> Recompiler::generate_cpp(uint32_t entry_point) {
     }
     out << "    {0, 0, nullptr}\n";
     out << "};\n\n";
+    {
+      uint32_t resched = 0;
+      size_t k = 0;
+      for (const auto &[start_addr, func] : analyzer_.get_functions()) {
+        const std::string &b = all_base_names[k++];
+        if (b == "__OSReschedule" || b.rfind("__OSReschedule_", 0) == 0) resched = start_addr;
+      }
+      out << "extern \"C\" const uint32_t nwii_os_reschedule_addr = 0x" << std::hex << std::uppercase
+          << resched << std::dec << ";\n\n";
+    }
 
     out << "// --- Entry Point Wrapper ---\n";
     out << "extern \"C\" void run_game(nwii::runtime::CPUContext& ctx) {\n";
