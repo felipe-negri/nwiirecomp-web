@@ -17,6 +17,9 @@ struct VertexData {
     float norm[3];
     float color[4];
     float tex[8][2];
+    // model-space position/normal before the matrix transform (texgen sources)
+    float raw_pos[3] = {0, 0, 0};
+    float raw_norm[3] = {0, 0, 0};
 
     bool has_pos = false;
     bool has_norm = false;

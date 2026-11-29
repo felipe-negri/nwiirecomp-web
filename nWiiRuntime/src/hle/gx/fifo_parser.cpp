@@ -750,7 +750,8 @@ void FifoParser::DecodeDraw(GXCommand& c) {
         const size_t nrm_idx_bytes =
             (r.vat.nrmMask == VtxAttrMask::Index16) ? 2 : 1;
 
-        if (r.vat.nrmMask != VtxAttrMask::None && r.need_normal) {
+        // normals also feed texgens (environment maps), so decode them whenever present
+        if (r.vat.nrmMask != VtxAttrMask::None) {
             vtx.has_norm = true;
             float nbt[9];
             if (!ReadVectorAttr(buf, off, buf_size, r.vat.nrmMask, r.vat.nrmType,
@@ -775,17 +776,19 @@ void FifoParser::DecodeDraw(GXCommand& c) {
             vtx.color[2] = col[2]; vtx.color[3] = col[3];
         }
         off += AttrBytes(r.vat.clrMask[1], r.vat.clrType[1], 1, true);
-        if (r.vat.texMask[0] != VtxAttrMask::None) {
-            vtx.has_tex[0] = true;
-            if (!ReadVectorAttr(buf, off, buf_size, r.vat.texMask[0],
-                                r.vat.texType[0], r.vat.texShift[0],
-                                r.arrayBase[4], r.arrayStride[4],
-                                r.vat.texElements[0] ? 2 : 1, vtx.tex[0]))
+        // all eight texcoords: texgens can read any of them (TEXn source rows)
+        for (int t = 0; t < 8; t++) {
+            if (r.vat.texMask[t] == VtxAttrMask::None) continue;
+            vtx.has_tex[t] = true;
+            vtx.tex[t][1] = 0.0f;
+            if (!ReadVectorAttr(buf, off, buf_size, r.vat.texMask[t],
+                                r.vat.texType[t], r.vat.texShift[t],
+                                r.arrayBase[4 + t], r.arrayStride[4 + t],
+                                r.vat.texElements[t] ? 2 : 1, vtx.tex[t]))
                 return;
         }
-        for (int t = 1; t < 8; t++)
-            off += AttrBytes(r.vat.texMask[t], r.vat.texType[t],
-                             r.vat.texElements[t] ? 2 : 1, false);
+        std::memcpy(vtx.raw_pos, vtx.pos, sizeof(vtx.raw_pos));
+        std::memcpy(vtx.raw_norm, vtx.norm, sizeof(vtx.raw_norm));
         if (off > buf_size)
             return;
 

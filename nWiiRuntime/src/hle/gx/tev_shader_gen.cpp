@@ -30,7 +30,9 @@ GeneratedShader GenerateTEVShader(const GXState& state, uint8_t prim_type) {
     
     vs << "layout(location = 0) in vec3 vertexPosition;\n";
     vs << "layout(location = 1) in vec4 vertexColor;\n";
-    vs << "layout(location = 2) in vec2 vertexTexCoord;\n";
+    vs << "layout(location = 2) in vec2 vertexTexCoord0;\n";
+    for (int i = 1; i < 8; ++i)
+        vs << "layout(location = " << 3 + i << ") in vec2 vertexTexCoord" << i << ";\n";
     vs << "layout(location = 3) in vec3 vertexNormal;\n";
 
     vs << "out vec4 vColor0;\n";
@@ -117,8 +119,7 @@ vec4 dolphin_chan(int chan, vec3 pos, vec3 nrm, vec4 vcol) {
     vs << "    vColor0 = dolphin_chan(0, vertexPosition, vertexNormal, vertexColor);\n";
     vs << "    vColor1 = dolphin_chan(1, vertexPosition, vertexNormal, vertexColor);\n";
     for (int i = 0; i < 8; ++i)
-        vs << "    vTex" << i << " = (uTexMtx[" << i
-           << "] * vec4(vertexTexCoord, 0.0, 1.0)).xy;\n";
+        vs << "    vTex" << i << " = vertexTexCoord" << i << ";\n"; // texgen done on the CPU
     vs << "}\n";
     shader.vertex_source = vs.str();
 

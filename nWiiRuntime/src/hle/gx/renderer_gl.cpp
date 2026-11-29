@@ -1,3 +1,5 @@
+#include <cmath>
+#include <algorithm>
 #include "runtime/cpu_context.h"
 #include "runtime/gx/fifo_parser.h"
 #include "runtime/gx/renderer.h"
@@ -48,8 +50,8 @@ uint64_t g_stat_shaders = 0;
 struct BatchVertex {
   float x, y, z;
   float r, g, b, a;
-  float u, v;
   float nx, ny, nz;
+  float uv[8][2]; // texcoord per texgen, already through its XF matrix
 };
 
 static std::vector<BatchVertex> s_batch;
@@ -110,8 +112,13 @@ static void FlushBatch() {
                           (void *)offsetof(BatchVertex, x));
     glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(BatchVertex),
                           (void *)offsetof(BatchVertex, r));
-    glVertexAttribPointer(2, 2, GL_FLOAT, GL_FALSE, sizeof(BatchVertex),
-                          (void *)offsetof(BatchVertex, u));
+    // texcoords 0..7 at locations 2 and 4..10
+    for (int t = 0; t < 8; ++t) {
+      const GLuint loc = t == 0 ? 2 : 3 + t;
+      if (t) glEnableVertexAttribArray(loc);
+      glVertexAttribPointer(loc, 2, GL_FLOAT, GL_FALSE, sizeof(BatchVertex),
+                            (void *)(offsetof(BatchVertex, uv) + t * 2 * sizeof(float)));
+    }
     glVertexAttribPointer(3, 3, GL_FLOAT, GL_FALSE, sizeof(BatchVertex),
                           (void *)offsetof(BatchVertex, nx));
   }
@@ -305,21 +312,58 @@ static void EmitVertex(const VertexData &vtx) {
       bv.nx = vtx.norm[0]; bv.ny = vtx.norm[1]; bv.nz = vtx.norm[2];
     }
   }
-  if (vtx.has_tex[0]) {
-    bv.u = vtx.tex[0][0];
-    bv.v = vtx.tex[0][1];
-    // Texgen: transform the input UV by its texture matrix (shared XF matrix
-    // memory). GX tex matrices live at indices 30-60; anything below is a
-    // position matrix, so treat that as pass-through. Zero matrices (an
-    // index the game never loaded) also fall back, to avoid collapsing UVs.
-    int ti = vtx.texMtxIdx[0];
-    if (g_state.numTexGens > 0 && ti >= 30 && ti * 4 + 8 <= 256) {
-      const float *m = &g_state.posMatrices[ti * 4];
-      if (m[0] || m[1] || m[3] || m[4] || m[5] || m[7]) {
-        float s = vtx.tex[0][0], t = vtx.tex[0][1];
-        bv.u = m[0] * s + m[1] * t + m[2] + m[3];
-        bv.v = m[4] * s + m[5] * t + m[6] + m[7];
+  // XF texgens (0x1040 + n): pick the source row, run it through the texture
+  // matrix the vertex (or CP default) names, divide by q for STQ. Matrices
+  // live in the same XF memory as position matrices, 4 words per row.
+  {
+    const int ngen = g_state.numTexGens ? std::min<int>(g_state.numTexGens, 8) : 1;
+    for (int i = 0; i < ngen; ++i) {
+      const uint32_t info = g_state.numTexGens ? g_state.xf[0x040 + i] : (5u << 7);
+      const bool stq = (info >> 1) & 1;
+      const bool abc1 = (info >> 2) & 1;
+      const uint32_t type = (info >> 4) & 7;
+      const uint32_t row = (info >> 7) & 31;
+      float in[4] = {0.f, 0.f, 1.f, 1.f};
+      if (type == 2 || type == 3) {
+        // colour texgen: s,t from the lit colour channel (approximated by the vertex colour)
+        bv.uv[i][0] = bv.r;
+        bv.uv[i][1] = bv.g;
+        continue;
       }
+      if (type == 1) {
+        // emboss: reuse the source texgen's result (bump offset not modelled)
+        const uint32_t from = (info >> 12) & 7; // emboss source texgen
+        bv.uv[i][0] = from < (uint32_t)i ? bv.uv[from][0] : 0.f;
+        bv.uv[i][1] = from < (uint32_t)i ? bv.uv[from][1] : 0.f;
+        continue;
+      }
+      if (row == 0) {
+        in[0] = vtx.raw_pos[0]; in[1] = vtx.raw_pos[1]; in[2] = vtx.raw_pos[2];
+      } else if (row == 1) {
+        in[0] = vtx.raw_norm[0]; in[1] = vtx.raw_norm[1]; in[2] = vtx.raw_norm[2];
+      } else if (row == 2) {
+        in[0] = bv.r; in[1] = bv.g; in[2] = bv.b;
+      } else if (row >= 5 && row <= 12 && vtx.has_tex[row - 5]) {
+        in[0] = vtx.tex[row - 5][0]; in[1] = vtx.tex[row - 5][1]; in[2] = 1.f;
+      }
+      if (!abc1) in[2] = 1.f;
+      float s0 = in[0], t0 = in[1], q = 1.f;
+      const int ti = vtx.texMtxIdx[i];
+      const int base = ti * 4;
+      if (base + (stq ? 12 : 8) <= 256) {
+        const float *m = &g_state.posMatrices[base];
+        bool loaded = false;
+        for (int k = 0; k < (stq ? 12 : 8) && !loaded; ++k) loaded = m[k] != 0.f;
+        // an index the game never loaded (GX_IDENTITY before GXInit wrote it) stays pass-through
+        if (loaded) {
+          s0 = m[0] * in[0] + m[1] * in[1] + m[2] * in[2] + m[3] * in[3];
+          t0 = m[4] * in[0] + m[5] * in[1] + m[6] * in[2] + m[7] * in[3];
+          if (stq) q = m[8] * in[0] + m[9] * in[1] + m[10] * in[2] + m[11] * in[3];
+        }
+      }
+      if (stq && std::fabs(q) > 1e-6f) { s0 /= q; t0 /= q; }
+      bv.uv[i][0] = s0;
+      bv.uv[i][1] = t0;
     }
   }
 
@@ -352,7 +396,7 @@ static void EmitVertex(const VertexData &vtx) {
     if (vn++ < 14)
       printf("[VTX] raw=(%.1f,%.1f,%.1f) view=(%.1f,%.1f,%.1f) uv=(%.3f,%.3f) "
              "tex0=%ux%u fmt=%u\n",
-             vtx.pos[0], vtx.pos[1], vtx.pos[2], bv.x, bv.y, bv.z, bv.u, bv.v,
+             vtx.pos[0], vtx.pos[1], vtx.pos[2], bv.x, bv.y, bv.z, bv.uv[0][0], bv.uv[0][1],
              g_state.texStages[0].width, g_state.texStages[0].height,
              g_state.texStages[0].format);
   }
