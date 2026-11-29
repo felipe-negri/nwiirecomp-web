@@ -71,6 +71,23 @@ static GLuint CompileShader(const char *vs, const char *fs) {
   glAttachShader(p, f);
   glLinkProgram(p);
 
+  // a shader the driver rejects draws nothing; say so once per program
+  GLint ok = 0;
+  glGetProgramiv(p, GL_LINK_STATUS, &ok);
+  if (!ok) {
+    char log[2048];
+    for (GLuint sh : {v, f}) {
+      GLint c = 0;
+      glGetShaderiv(sh, GL_COMPILE_STATUS, &c);
+      if (!c) {
+        glGetShaderInfoLog(sh, sizeof(log), nullptr, log);
+        printf("[GL] shader compile failed: %s\n%s\n", log, sh == v ? vs : fs);
+      }
+    }
+    glGetProgramInfoLog(p, sizeof(log), nullptr, log);
+    printf("[GL] program link failed: %s\n", log);
+  }
+
   glDeleteShader(v);
   glDeleteShader(f);
   return p;

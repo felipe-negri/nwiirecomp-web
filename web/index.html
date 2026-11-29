@@ -21,6 +21,13 @@
     print: (t) => console.log(t),
     printErr: (t) => console.warn(t),
     setStatus: (t) => { status.textContent = t; status.hidden = !t; },
+    // ?env=NAME=value,NAME=value -> getenv() in the runtime (debug switches such as NWII_AUTOPRESS)
+    preRun: [() => {
+      for (const kv of (new URLSearchParams(location.search).get('env') || '').split(',').filter(Boolean)) {
+        const i = kv.indexOf('=');
+        if (i > 0) Module.ENV[kv.slice(0, i)] = kv.slice(i + 1);
+      }
+    }],
     onRuntimeInitialized: () => { status.hidden = true; document.getElementById('canvas').focus(); },
   };
   if (!crossOriginIsolated) status.textContent = 'This page needs cross-origin isolation (COOP/COEP) for threads.';

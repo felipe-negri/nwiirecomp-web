@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <string>
 
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(NWII_FORCE_GLES)
 // WebGL2: GLSL ES 3.00 with explicit precision
 #define NWII_GLSL_VS "#version 300 es\nprecision highp float;\nprecision highp int;\n"
 #define NWII_GLSL_FS "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\n"

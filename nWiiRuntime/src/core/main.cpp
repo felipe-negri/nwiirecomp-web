@@ -128,7 +128,7 @@ int main(int argc, char **argv) {
       return 1;
     }
 
-#ifdef __EMSCRIPTEN__
+#if defined(__EMSCRIPTEN__) || defined(NWII_FORCE_GLES)
     // WebGL2 = OpenGL ES 3.0
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
